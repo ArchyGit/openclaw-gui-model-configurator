@@ -1,7 +1,7 @@
 # OpenClaw GUI Model Configurator
 
 A small desktop GUI (Python + Tkinter) to connect over SSH to **any OpenClaw
-server** and manage its model configuration — no terminal needed on the server.
+server** and manage its model configuration. Ther is no option to add model with new provider for now. Made mainly for my personal use to manage local LLM models.
 
 Works on **Windows and Linux**.
 
