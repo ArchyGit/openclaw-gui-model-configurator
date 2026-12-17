@@ -22,7 +22,7 @@ import sys
 import tkinter as tk
 import webbrowser
 from datetime import datetime, timezone
-from tkinter import messagebox, ttk
+from tkinter import messagebox, scrolledtext, ttk
 
 try:
     import paramiko
@@ -377,9 +377,24 @@ class App(tk.Tk):
         ttk.Entry(adv, textvariable=self.rconfig_var, width=34).grid(row=0, column=1, sticky="w")
         adv.columnconfigure(2, weight=1)
 
-        # Main panes ---------------------------------------------------------
-        main = ttk.Panedwindow(self, orient="horizontal")
-        main.grid(row=2, column=0, sticky="nsew", padx=10, pady=4)
+        # Main area: Config / Log tabs -----------------------------------------
+        self.nb = ttk.Notebook(self)
+        self.nb.grid(row=2, column=0, sticky="nsew", padx=10, pady=4)
+        cfg_tab = ttk.Frame(self.nb)
+        log_tab = ttk.Frame(self.nb)
+        self.nb.add(cfg_tab, text=" Config ")
+        self.nb.add(log_tab, text=" Log ")
+
+        self.log_text = scrolledtext.ScrolledText(log_tab, state="disabled",
+                                                  wrap="word", height=12)
+        self.log_text.pack(fill="both", expand=True, padx=6, pady=6)
+        lbtns = ttk.Frame(log_tab)
+        lbtns.pack(fill="x", padx=6, pady=(0, 6))
+        ttk.Button(lbtns, text="Clear log", command=self._clear_log).pack(side="right")
+
+        # Main panes (inside Config tab)
+        main = ttk.Panedwindow(cfg_tab, orient="horizontal")
+        main.pack(fill="both", expand=True)
 
         left = ttk.Labelframe(main, text=" Models ", padding=8)
         right = ttk.Labelframe(main, text=" Details / Edit ", padding=8)
@@ -465,6 +480,9 @@ class App(tk.Tk):
         bottom.grid(row=3, column=0, sticky="ew")
         ttk.Checkbutton(bottom, text="Restart OpenClaw gateway after save",
                         variable=self.restart_var).pack(side="left")
+        self.btn_restart = ttk.Button(bottom, text="Restart gateway",
+                                      command=self.on_restart_gateway, state="disabled")
+        self.btn_restart.pack(side="right", padx=(8, 0))
         ttk.Label(bottom, textvariable=self.status_var, anchor="e").pack(side="right")
 
     # -- helpers -------------------------------------------------------------
@@ -472,14 +490,28 @@ class App(tk.Tk):
     def set_connected(self, connected):
         self.btn_connect.config(state="disabled" if connected else "normal")
         self.btn_disconnect.config(state="normal" if connected else "disabled")
-        for w in (self.btn_add, self.btn_del, self.btn_default, self.btn_reload):
+        for w in (self.btn_add, self.btn_del, self.btn_default, self.btn_reload,
+                  self.btn_restart):
             w.config(state="normal" if connected else "disabled")
         self.btn_apply.config(state="disabled")
         self.provider_combo.config(state="readonly" if connected else "disabled")
 
     def log(self, msg):
         self.status_var.set(msg)
+        try:
+            stamp = datetime.now().strftime("%H:%M:%S")
+            self.log_text.config(state="normal")
+            self.log_text.insert("end", f"[{stamp}] {msg}\n")
+            self.log_text.see("end")
+            self.log_text.config(state="disabled")
+        except Exception:
+            pass
         self.update_idletasks()
+
+    def _clear_log(self):
+        self.log_text.config(state="normal")
+        self.log_text.delete("1.0", "end")
+        self.log_text.config(state="disabled")
 
     def current_ref(self):
         sel = self.tree.selection()
@@ -681,15 +713,32 @@ class App(tk.Tk):
             return
         self.log(f"Saved ({backup})")
         if self.restart_var.get():
-            self.log("Restarting gateway…")
-            code, out = self.remote.restart_gateway()
-            tail = out.splitlines()[-1] if out else ""
-            if code == 0:
-                self.log(f"Gateway restarted. {tail}".strip())
-            else:
-                messagebox.showwarning(APP_TITLE,
-                                       f"Config saved, but gateway restart returned {code}:\n{out}")
+            self._do_restart()
         messagebox.showinfo(APP_TITLE, f"{what}\nSaved to {self.config_path}\nBackup: {backup}")
+
+    def on_restart_gateway(self):
+        if not self.remote:
+            return
+        if messagebox.askyesno(APP_TITLE, "Restart the OpenClaw gateway now?"):
+            self._do_restart()
+
+    def _do_restart(self):
+        """Run `openclaw gateway restart`; stream all output to the Log tab."""
+        if not self.remote:
+            return
+        self.nb.select(1)  # switch to the Log tab so output is visible
+        self.log("Restarting gateway…")
+        try:
+            code, out = self.remote.restart_gateway()
+        except Exception as exc:
+            self.log(f"Gateway restart FAILED: {type(exc).__name__}: {exc}")
+            return
+        for line in (out or "").splitlines():
+            self.log(line)
+        if code == 0:
+            self.log("Gateway restarted successfully.")
+        else:
+            self.log(f"Gateway restart exited with code {code} (see lines above).")
 
     def _raw_snapshot(self):
         """Re-fetch the current remote file content for an accurate backup."""

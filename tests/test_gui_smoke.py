@@ -191,14 +191,32 @@ def main():
     assert any(".bak-modelconfigurator-" in p for p in FakeSFTP.files), \
         list(FakeSFTP.files)
 
-    # restart gateway path
-    app.restart_var.set(True)
+    # log tab exists and receives entries
+    assert app.nb.index("current") == 0
+    app.log("test log line")
+    app.log_text.config(state="normal")
+    assert "test log line" in app.log_text.get("1.0", "end")
+    app.log_text.config(state="disabled")
+    app._clear_log()
+    app.log_text.config(state="normal")
+    assert app.log_text.get("1.0", "end").strip() == ""
+    app.log_text.config(state="disabled")
+
+    # restart spy (used by both the manual button and the after-save restart)
     restart_cmds = []
     orig_run = app.remote.run
     def spy_run(cmd, timeout=60):
         restart_cmds.append(cmd)
         return orig_run(cmd, timeout=timeout)
     app.remote.run = spy_run
+
+    # manual restart button is enabled while connected and works
+    assert str(app.btn_restart["state"]) == "normal"
+    app.on_restart_gateway()  # askyesno stubbed True
+    assert any("gateway restart" in c for c in restart_cmds), restart_cmds
+
+    # restart gateway path
+    app.restart_var.set(True)
     app.tree.selection_set("testprov/beta")
     app.on_select()
     app.ed_ctx.set("262144")
