@@ -170,16 +170,12 @@ class RemoteConfig:
 
     def save(self, path, data):
         payload = json.dumps(data, indent=2) + "\n"
-        tmp = f"{path}.modelconfigurator-tmp"
-        with self.sftp.open(tmp, "w") as fh:
+        # Write directly to the target file. A caller must have created a
+        # backup first (see backup()). A single open(path, "w") truncates and
+        # rewrites in place, which avoids the temp-file + chmod + rename dance
+        # that fails on some SFTP servers / permission setups.
+        with self.sftp.open(path, "w") as fh:
             fh.write(payload.encode("utf-8"))
-        # Preserve permissions of the original file.
-        try:
-            attrs = self.sftp.stat(path)
-            self.sftp.chmod(tmp, stat.S_IMODE(attrs.st_mode))
-        except Exception:
-            pass
-        self.sftp.rename(tmp, path)
 
     def restart_gateway(self):
         code, out, err = self.run("openclaw gateway restart", timeout=90)
@@ -678,7 +674,10 @@ class App(tk.Tk):
         try:
             self.remote.save(self.config_path, self.cfg)
         except Exception as exc:
-            messagebox.showerror(APP_TITLE, f"Could not write config.\n{exc}")
+            messagebox.showerror(
+                APP_TITLE,
+                f"Could not write config to {self.config_path}.\n\n"
+                f"{type(exc).__name__}: {exc}")
             return
         self.log(f"Saved ({backup})")
         if self.restart_var.get():

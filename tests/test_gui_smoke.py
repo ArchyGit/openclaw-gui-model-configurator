@@ -136,6 +136,11 @@ def main():
     mod.messagebox.showwarning = lambda *a, **k: print("[warn]", a)
     mod.messagebox.askyesno = lambda *a, **k: True
 
+    # no stale prefs from previous runs may exist
+    try:
+        os.remove(mod.PREFS_FILE)
+    except OSError:
+        pass
     app = mod.App()
     # fields must start empty (no hardcoded host/user)
     assert app.conn_var.get() == "", repr(app.conn_var.get())
