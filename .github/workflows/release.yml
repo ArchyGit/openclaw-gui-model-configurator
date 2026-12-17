@@ -1,0 +1,91 @@
+name: release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: OpenClawGUIModelConfigurator.exe
+            artifact: openclaw-gui-model-configurator-windows
+          - os: ubuntu-latest
+            name: openclaw-gui-model-configurator
+            artifact: openclaw-gui-model-configurator-linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux build deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk
+
+      - name: Build executable
+        shell: bash
+        run: |
+          python -m pip install --upgrade pyinstaller paramiko
+          python -m PyInstaller --onefile --windowed --clean --noconfirm \
+            --name "${{ matrix.name }}" \
+            --collect-submodules paramiko \
+            openclaw_model_configurator.py
+
+      - name: Package (Linux tar.gz)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p pkg
+          cp dist/${{ matrix.name }} pkg/
+          cp README.md LICENSE pkg/
+          tar -czf ${{ matrix.artifact }}.tar.gz -C pkg .
+
+      - name: Package (Windows zip)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          mkdir pkg
+          Copy-Item dist\${{ matrix.name }} pkg\
+          Copy-Item README.md, LICENSE pkg\
+          Compress-Archive -Path pkg\* -DestinationPath ${{ matrix.artifact }}.zip
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.tar.gz
+            ${{ matrix.artifact }}.zip
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/*.tar.gz
+            artifacts/*.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
